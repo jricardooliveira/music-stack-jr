@@ -44,6 +44,12 @@ wait_for_healthy droppedneedle 300
 "$STACK_DIR/scripts/verify-vpn.sh"
 "$STACK_DIR/scripts/check-port-forwarding.sh"
 
+droppedneedle_bind_address=$(env_value DROPPEDNEEDLE_BIND_ADDRESS)
+[ -n "$droppedneedle_bind_address" ] || droppedneedle_bind_address=127.0.0.1
+if [ "$droppedneedle_bind_address" != 127.0.0.1 ]; then
+  "$STACK_DIR/scripts/verify-lan.sh"
+fi
+
 note ""
 note "Stack started."
 note "DroppedNeedle: http://127.0.0.1:$(env_value DROPPEDNEEDLE_WEB_PORT)"

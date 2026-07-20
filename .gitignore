@@ -1,0 +1,9 @@
+.DS_Store
+*.swp
+.env
+DroppedNeedle-SE-306.conf
+backups/
+data/**
+!data/**/
+!data/**/.gitkeep
+!data/gluetun/auth/config.toml

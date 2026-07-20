@@ -1,0 +1,6 @@
+# The control server is not published. slskd and the local verification tools
+# need only these read-only routes from the shared network namespace.
+[[roles]]
+name = "shared-network-readonly"
+routes = ["GET /v1/vpn/status", "GET /v1/portforward", "GET /v1/publicip/ip"]
+auth = "none"

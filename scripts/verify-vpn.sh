@@ -31,15 +31,19 @@ case "$vpn_status" in
   *) die "Gluetun control server does not report a running VPN: $vpn_status" ;;
 esac
 
-for mapping in "5030:$(env_value SLSKD_WEB_PORT)" "8688:$(env_value DROPPEDNEEDLE_WEB_PORT)"; do
-  container_port=${mapping%%:*}
-  expected_host_port=${mapping#*:}
-  actual=$(compose port gluetun "$container_port" 2>/dev/null || true)
-  case "$actual" in
-    127.0.0.1:"$expected_host_port") ;;
-    *) die "Port $container_port is not bound only to 127.0.0.1 (got: $actual)" ;;
-  esac
-done
+slskd_host_port=$(env_value SLSKD_WEB_PORT)
+slskd_binding=$(compose port gluetun 5030 2>/dev/null || true)
+[ "$slskd_binding" = "127.0.0.1:$slskd_host_port" ] || {
+  die "slskd must remain localhost-only (got: $slskd_binding)"
+}
+
+droppedneedle_host_port=$(env_value DROPPEDNEEDLE_WEB_PORT)
+droppedneedle_bind_address=$(env_value DROPPEDNEEDLE_BIND_ADDRESS)
+[ -n "$droppedneedle_bind_address" ] || droppedneedle_bind_address=127.0.0.1
+droppedneedle_binding=$(compose port gluetun 8688 2>/dev/null || true)
+[ "$droppedneedle_binding" = "$droppedneedle_bind_address:$droppedneedle_host_port" ] || {
+  die "DroppedNeedle binding differs from .env (expected $droppedneedle_bind_address:$droppedneedle_host_port, got: $droppedneedle_binding)"
+}
 
 note "VPN verification passed"
 note "Host public IP:       $host_ip"
@@ -51,4 +55,5 @@ note "Forwarded port:       $forwarded"
 note "Configured countries: $(env_value SERVER_COUNTRIES)"
 [ -n "$location" ] && note "VPN geolocation:      $(printf '%s' "$location" | tr '\n' ' ')"
 [ -n "$server_line" ] && note "Latest server log:    $server_line"
-note "Host bindings:        localhost only"
+note "slskd binding:        $slskd_binding (localhost only)"
+note "DroppedNeedle binding: $droppedneedle_binding"

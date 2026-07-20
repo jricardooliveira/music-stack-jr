@@ -2,8 +2,8 @@
 
 ## Summary
 
-This project turns a Mac running Colima into a private, local-only music search,
-download, organization, and streaming server. DroppedNeedle is the user-facing
+This project turns a Mac running Colima into a private music search, download,
+organization, and streaming server for the Mac or a trusted home LAN. DroppedNeedle is the user-facing
 application, slskd connects it to Soulseek, and Gluetun forces every application
 connection through Proton VPN over WireGuard.
 
@@ -30,8 +30,9 @@ The stack deliberately contains only three services:
 - **No route around the VPN.** DroppedNeedle and slskd have no independent
   Docker network. Both use Gluetun's network namespace, so stopping Gluetun
   removes their internet access instead of exposing the host connection.
-- **Local machine access only.** The web interfaces are published on
-  `127.0.0.1`, never `0.0.0.0`, and are unavailable to other LAN devices.
+- **Scoped inbound access.** slskd administration remains bound to `127.0.0.1`.
+  DroppedNeedle defaults to `127.0.0.1` but can be explicitly published to a
+  trusted LAN for browser and OpenSubsonic clients.
 - **Automatic Proton port forwarding.** Gluetun obtains and renews the NAT-PMP
   mapping; slskd detects every new forwarded port and changes its listener.
 - **One final library.** Downloads stay under this project, and DroppedNeedle
@@ -48,11 +49,12 @@ The stack deliberately contains only three services:
 
 After startup and DroppedNeedle's one-time setup:
 
-| Interface | Local URL |
+| Interface | URL |
 | --- | --- |
 | DroppedNeedle | <http://127.0.0.1:8688> |
+| DroppedNeedle from LAN | `http://<MAC_LAN_IP>:8688` when LAN mode is enabled |
 | slskd administration | <http://127.0.0.1:5030> |
-| OpenSubsonic base URL | `http://127.0.0.1:8688/subsonic` |
+| OpenSubsonic base URL | `http://<MAC_LAN_IP>:8688/subsonic` from a LAN client |
 
 This is a local personal deployment, not a public or multi-host service. It does
 not include Lidarr, Radarr, Sonarr, SABnzbd, a BitTorrent client, Navidrome, or
@@ -136,7 +138,8 @@ following checks passed on 2026-07-20:
   adopted the new listener;
 - slskd connected and authenticated to Soulseek;
 - a search completed with peer results;
-- both web health endpoints were reachable through localhost only;
+- slskd was reachable through localhost only, and DroppedNeedle's configured
+  host binding returned a healthy response;
 - DroppedNeedle exposed its OpenSubsonic endpoint and correctly reported it as
   disabled before first-run activation.
 
@@ -147,10 +150,10 @@ first-run setup and media the operator is entitled to use.
 ## Architecture and security model
 
 ```text
-Mac browser / OpenSubsonic client
-        |
-        | 127.0.0.1:5030 and 127.0.0.1:8688 only
-        v
+Mac browser                         Trusted LAN client
+  | 127.0.0.1:5030 and :8688          | <MAC_LAN_IP>:8688 (opt-in)
+  +-------------------+----------------+
+                      v
 +---------------- shared network namespace ----------------+
 | Gluetun firewall + DNS over TLS + WireGuard               |
 |   |-- slskd HTTP API/UI and Soulseek client               |
@@ -171,11 +174,13 @@ Mac browser / OpenSubsonic client
 - Gluetun's firewall is the kill switch. If its process or tunnel is stopped,
   the shared namespace retains the firewall rules and both applications lose
   internet access. `scripts/verify-isolation.sh` proves this automatically.
-- Docker publishes only on `127.0.0.1`. Nothing is published on host
-  `0.0.0.0`, so another LAN device cannot connect. The application processes do
-  listen on wildcard addresses *inside the isolated namespace*, as required for
-  Docker port forwarding; DroppedNeedle's image hardcodes this and exposes no
-  supported bind-address option. This does not create a host or LAN listener.
+- slskd is always published on host `127.0.0.1`. DroppedNeedle uses
+  `DROPPEDNEEDLE_BIND_ADDRESS`, which defaults to `127.0.0.1`; setting it to
+  `0.0.0.0` makes only DroppedNeedle available on the Mac's network interfaces.
+  The application processes listen on wildcard addresses *inside the isolated
+  namespace*, as required for Docker port forwarding. LAN publishing changes
+  inbound reachability only; it does not give either application an alternate
+  outbound route around Gluetun.
 - The Gluetun control server is not published. A route-scoped configuration
   allows unauthenticated, read-only access to VPN status, public IP, and the
   forwarded port only from containers already inside the shared namespace. No
@@ -284,6 +289,16 @@ id -g
 Keep secret values to single-line hexadecimal strings. Protect `.env` with
 mode `0600`; `scripts/start.sh` enforces this.
 
+For optional trusted-LAN access to DroppedNeedle, set:
+
+```dotenv
+DROPPEDNEEDLE_BIND_ADDRESS=0.0.0.0
+```
+
+Leave the default `127.0.0.1` in place for Mac-only access. LAN mode uses plain
+HTTP and should only be enabled on a trusted private network. Do not port-forward
+port `8688` on the router or expose it to the internet.
+
 ## 3. Soulseek share
 
 slskd shares `/music` and `/shared` read-only. Put at least one music file you
@@ -302,11 +317,14 @@ cd ~/dev/homelab/music-stack
 
 `start.sh` validates placeholders and Compose, pulls the immutable images,
 starts the services in health order, waits for health, verifies all three public
-IPs, verifies localhost-only publishing, and checks Proton/slskd port forwarding.
+IPs, verifies the configured host bindings, and checks Proton/slskd port forwarding.
+When LAN mode is enabled, it also verifies DroppedNeedle through the Mac's active
+LAN address.
 
 Open:
 
 - DroppedNeedle: <http://127.0.0.1:8688>
+- DroppedNeedle from LAN: `http://<MAC_LAN_IP>:8688`
 - slskd: <http://127.0.0.1:5030>
 
 The slskd web username and password are in `.env`.
@@ -333,7 +351,8 @@ Use these supported UI steps:
 5. Settings -> Local Files: configure `/music` for browser playback.
 6. Settings -> Connect Apps: enable OpenSubsonic and create a separate,
    revocable app-password for each client. Use the server URL
-   `http://127.0.0.1:8688/subsonic`.
+   `http://127.0.0.1:8688/subsonic` on the Mac or
+   `http://<MAC_LAN_IP>:8688/subsonic` on a trusted LAN client.
 7. Settings -> Library: run the initial scan.
 
 slskd writes completed downloads to `/downloads`, which is the same host
@@ -358,12 +377,20 @@ Run the infrastructure checks after first start and after upgrades:
 ./scripts/verify-vpn.sh
 ./scripts/check-port-forwarding.sh
 ./scripts/verify-isolation.sh
+./scripts/verify-lan.sh       # only when LAN mode is enabled
 ```
 
 `verify-vpn.sh` executes an IP lookup separately from Gluetun, slskd, and
 DroppedNeedle, requires all three VPN IPs to match, requires the VPN IP to differ
 from the macOS host IP, reports health, country/geolocation, recent server log,
-and forwarded port, and checks both published ports are bound to `127.0.0.1`.
+and forwarded port. It requires slskd to remain on `127.0.0.1` and checks that
+DroppedNeedle exactly matches `DROPPEDNEEDLE_BIND_ADDRESS`.
+
+`verify-lan.sh` resolves the Mac's active LAN IPv4 address, requires DroppedNeedle
+to be published for LAN access, calls its health endpoint through that address,
+and independently confirms that slskd is still localhost-only. The Mac-side test
+cannot detect Wi-Fi access-point client isolation, so complete the last check from
+the phone itself.
 
 `verify-isolation.sh` stops only Gluetun, proves both still-running application
 containers cannot reach the internet, restarts Gluetun, waits for health, then
@@ -530,12 +557,13 @@ Confirm `PUID`/`PGID` equal `id -u`/`id -g`, stop the stack, and restore ownersh
 of this project's `data` directories to that macOS user. Do not solve permission
 errors by running the applications as root or using mode `0777`.
 
-### Browser works from another LAN device
+### DroppedNeedle does not open from another LAN device
 
-Stop immediately and inspect `docker port music-stack-gluetun`. Both entries
-must begin with `127.0.0.1:`. Run `scripts/verify-vpn.sh`; it fails any other
-binding. Also check that no separate reverse proxy or SSH tunnel exposes the
-local ports.
+Run `scripts/verify-lan.sh`. If the Mac-side LAN health check passes but the phone
+still cannot connect, confirm both devices are on the same non-guest Wi-Fi, turn
+off client/AP isolation, and allow incoming connections for Colima in the macOS
+Firewall. Confirm the phone URL uses the Mac's current LAN IP and port `8688`.
+Never expose slskd port `5030` or forward either port on the internet router.
 
 ## Optional MusicBrainz Picard
 

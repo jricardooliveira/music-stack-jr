@@ -38,7 +38,7 @@ container_id() {
 }
 
 container_state() {
-  id=$(container_id "$1")
+  id=$(container_id "$1") || return $?
   [ -n "$id" ] || {
     printf 'missing\n'
     return
@@ -47,7 +47,7 @@ container_state() {
 }
 
 container_health() {
-  id=$(container_id "$1")
+  id=$(container_id "$1") || return $?
   [ -n "$id" ] || {
     printf 'missing\n'
     return

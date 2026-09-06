@@ -112,7 +112,15 @@ multi-architecture index digest:
 | --- | --- |
 | Gluetun | `v3.41.1` |
 | slskd | `0.26.0` |
-| DroppedNeedle | `v2.3.0` |
+| DroppedNeedle | `v2.12.0` |
+
+DroppedNeedle and slskd stable releases were rechecked on 2026-09-06.
+DroppedNeedle is pinned to `v2.12.0`; slskd `0.26.0` remains the latest stable
+release, with its existing digest unchanged. DroppedNeedle now allows ten
+minutes for startup catalog migration before health-check failures count.
+Its first boot upgrades and validates a database copy, retaining an automatic
+backup under `data/droppedneedle/cache/upgrade-backups`. Take a configuration
+backup before changing pins so rollback also restores the matching database.
 
 The digests contain native `linux/arm64` images for Apple Silicon, so no emulation
 is required.
@@ -475,8 +483,9 @@ A full backup additionally includes `data/music` and `data/shared`:
 ./scripts/backup.sh --full
 ```
 
-Transient incomplete/completed downloads and DroppedNeedle's rebuildable cache
-are excluded. Archives are mode `0600` under `backups/` and contain `.env`; they
+Transient incomplete/completed downloads are excluded. DroppedNeedle's cache
+directory is included because it contains the live library database and upgrade
+backups. Archives are mode `0600` under `backups/` and contain `.env`; they
 must be encrypted before off-host storage.
 
 Restore overlays a validated archive after explicit confirmation:

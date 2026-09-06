@@ -22,8 +22,12 @@ chmod 700 "$backup_dir"
 
 slskd_was_running=false
 droppedneedle_was_running=false
-[ "$(container_state slskd)" = running ] && slskd_was_running=true
-[ "$(container_state droppedneedle)" = running ] && droppedneedle_was_running=true
+# Fail before archiving if Docker is inaccessible; otherwise live databases
+# could be copied without stopping their writers.
+slskd_state=$(container_state slskd)
+droppedneedle_state=$(container_state droppedneedle)
+[ "$slskd_state" = running ] && slskd_was_running=true
+[ "$droppedneedle_state" = running ] && droppedneedle_was_running=true
 
 resume_apps() {
   $slskd_was_running && compose start slskd >/dev/null
@@ -40,6 +44,7 @@ if [ "$mode" = full ]; then
     data/gluetun \
     data/slskd \
     data/droppedneedle/config \
+    data/droppedneedle/cache \
     data/droppedneedle/plugins \
     data/droppedneedle/imports \
     data/music \
@@ -50,6 +55,7 @@ else
     data/gluetun \
     data/slskd \
     data/droppedneedle/config \
+    data/droppedneedle/cache \
     data/droppedneedle/plugins \
     data/droppedneedle/imports
 fi

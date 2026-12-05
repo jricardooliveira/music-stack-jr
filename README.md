@@ -109,14 +109,14 @@ backups, recovery, and troubleshooting.
 ## Supported and tested versions
 
 The image versions were checked against upstream releases on 2026-12-03.
-Images are pinned by stable version and immutable
-multi-architecture index digest:
+DroppedNeedle was checked again on 2026-12-05. Each image pin uses a stable
+version and an immutable multi-architecture index digest.
 
 | Project | Pin |
 | --- | --- |
 | Gluetun | `v3.41.3` |
 | slskd | `0.26.2` |
-| DroppedNeedle | `v3.3.0` |
+| DroppedNeedle | `v3.4.0` |
 | Navidrome | `0.65.0` |
 | Twingate Connector | `1.97.0` |
 
@@ -137,6 +137,10 @@ regression appears, restore the configuration backup and deliberately pin the
 documented `0.25.1` release and its digest instead of using `latest`.
 
 ### Validation performed on this deployment
+
+On 2026-12-05, DroppedNeedle v3.4.0 backed up its database, migrated through
+schema version 202, and scanned 1,504 tracks with zero failures. LAN access,
+VPN routing, and slskd port forwarding passed.
 
 On 2026-12-03, DroppedNeedle v3.3.0 and Navidrome 0.65.0 migrated their
 databases and completed their library scans. DroppedNeedle scanned 1,491 tracks

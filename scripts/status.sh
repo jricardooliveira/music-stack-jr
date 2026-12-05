@@ -8,7 +8,8 @@ require_command docker
 
 compose ps
 note ""
-for service in gluetun slskd droppedneedle; do
+services=$(compose config --services)
+for service in $services; do
   note "$service: state=$(container_state "$service") health=$(container_health "$service")"
 done
 

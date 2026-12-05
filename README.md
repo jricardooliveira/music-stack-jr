@@ -1,11 +1,12 @@
-# Private Soulseek music stack for macOS + Colima
+# Private Soulseek music stack
 
 ## Summary
 
-This project turns a Mac running Colima into a private music search, download,
-organization, and streaming server for the Mac or a trusted home LAN. DroppedNeedle is the user-facing
-application, slskd connects it to Soulseek, and Gluetun forces every application
-connection through Proton VPN over WireGuard.
+This project provides a private music search, download, organization, and
+streaming server for a trusted home LAN. DroppedNeedle is the request and
+library application, slskd connects it to Soulseek, Navidrome provides a
+dedicated music server, and Gluetun forces DroppedNeedle and slskd traffic
+through Proton VPN over WireGuard.
 
 In practical terms, it provides one workflow:
 
@@ -13,17 +14,19 @@ In practical terms, it provides one workflow:
 Search or request music in DroppedNeedle
         -> slskd searches and downloads through Soulseek
         -> DroppedNeedle processes the completed download
-        -> the organized release is stored in ./data/music
-        -> play it in the browser or an OpenSubsonic client
+        -> the organized release is stored in /DATA/Media/Music
+        -> play it through DroppedNeedle, Navidrome, or an OpenSubsonic client
 ```
 
-The stack deliberately contains only three services:
+The stack contains four music services and an optional Twingate connector:
 
 | Service | Responsibility |
 | --- | --- |
 | **DroppedNeedle** | Search, requests, library management, importing, browser playback, and OpenSubsonic streaming |
 | **slskd** | Soulseek login, search, transfers, shares, and dynamic forwarded-port integration |
 | **Gluetun** | Proton VPN WireGuard tunnel, DNS protection, firewall kill switch, health monitoring, and NAT-PMP port forwarding |
+| **Navidrome** | Independent browser and OpenSubsonic playback from the shared music library |
+| **Twingate** | Remote access to existing Twingate Resources through an independent Docker bridge |
 
 ### What makes this deployment different
 
@@ -36,11 +39,11 @@ The stack deliberately contains only three services:
 - **Automatic Proton port forwarding.** Gluetun obtains and renews the NAT-PMP
   mapping; slskd detects every new forwarded port and changes its listener.
 - **One final library.** Downloads stay under this project, and DroppedNeedle
-  imports organized music into `./data/music` without mounting arbitrary macOS
-  folders.
+  imports organized music into `/DATA/Media/Music`, which Navidrome mounts
+  read-only.
 - **Reproducible and maintainable.** Images use stable version tags plus
   immutable multi-architecture digests. Configuration, databases, downloads,
-  and music are persistent and covered by backup and restore scripts.
+  and music use explicit persistent paths with documented backup procedures.
 - **Hardened application containers.** The applications run as non-root, drop
   all Linux capabilities, use read-only root filesystems, and cannot access the
   Docker socket, host PID namespace, or host devices.
@@ -52,22 +55,23 @@ After startup and DroppedNeedle's one-time setup:
 | Interface | URL |
 | --- | --- |
 | DroppedNeedle | <http://127.0.0.1:8688> |
-| DroppedNeedle from LAN | `http://<MAC_LAN_IP>:8688` when LAN mode is enabled |
+| DroppedNeedle from LAN | `http://<HOST_LAN_IP>:8688` when LAN mode is enabled |
 | slskd administration | <http://127.0.0.1:5030> |
-| OpenSubsonic base URL | `http://<MAC_LAN_IP>:8688/subsonic` from a LAN client |
+| OpenSubsonic base URL | `http://<HOST_LAN_IP>:8688/subsonic` from a LAN client |
+| Navidrome | `http://<HOST_LAN_IP>:4533` |
 
 This is a local personal deployment, not a public or multi-host service. It does
-not include Lidarr, Radarr, Sonarr, SABnzbd, a BitTorrent client, Navidrome, or
-Docker Desktop.
+not include Lidarr, Radarr, Sonarr, SABnzbd, or a BitTorrent client.
 
 Use Soulseek only for material you have the legal right to obtain and share.
 
 ## Quick start
 
-1. Confirm Colima and Docker are running.
+1. Confirm Docker and Docker Compose are running.
 2. Copy `.env.example` to `.env`, add the Proton WireGuard private key and
    Soulseek credentials, then generate the local application secrets.
-3. Put at least one legally shareable file in `data/shared/` or `data/music/`.
+3. Put at least one legally shareable file in `data/shared/` or
+   `/DATA/Media/Music`.
 4. Run `./scripts/start.sh`.
 5. Open DroppedNeedle and complete its supported one-time UI configuration.
 6. Run the VPN, port-forwarding, and isolation verification scripts.
@@ -104,29 +108,29 @@ backups, recovery, and troubleshooting.
 
 ## Supported and tested versions
 
-The configuration was checked against current upstream documentation and release
-metadata on 2026-07-20. Images are pinned by stable version and immutable
-multi-architecture index digest:
+The image versions were checked against upstream releases on 2026-12-03.
+DroppedNeedle was checked again on 2026-12-05. Each image pin uses a stable
+version and an immutable multi-architecture index digest.
 
 | Project | Pin |
 | --- | --- |
-| Gluetun | `v3.41.1` |
-| slskd | `0.26.0` |
-| DroppedNeedle | `v2.12.0` |
+| Gluetun | `v3.41.3` |
+| slskd | `0.26.2` |
+| DroppedNeedle | `v3.4.0` |
+| Navidrome | `0.65.0` |
+| Twingate Connector | `1.97.0` |
 
-DroppedNeedle and slskd stable releases were rechecked on 2026-09-06.
-DroppedNeedle is pinned to `v2.12.0`; slskd `0.26.0` remains the latest stable
-release, with its existing digest unchanged. DroppedNeedle now allows ten
-minutes for startup catalog migration before health-check failures count.
-Its first boot upgrades and validates a database copy, retaining an automatic
-backup under `data/droppedneedle/cache/upgrade-backups`. Take a configuration
-backup before changing pins so rollback also restores the matching database.
+DroppedNeedle v3 uses a new server and database. This deployment was staged
+through the final v2 release, passed the v3 preflight, and retained the upstream
+rollback copies under `data/droppedneedle/config/v2-backup` and
+`data/droppedneedle/cache/v2-backup`. Keep those directories until the v3
+library, accounts, downloads, and clients have been checked manually.
 
 The digests contain native `linux/arm64` images for Apple Silicon, so no emulation
 is required.
 
 DroppedNeedle's current slskd guide requires `>=0.25.0` and was last explicitly
-verified against `0.25.1`. This stack pins stable slskd `0.26.0`, whose tagged
+verified against `0.25.1`. This stack pins stable slskd `0.26.2`, whose tagged
 release retains the required API and native Gluetun integration. Treat the first
 end-to-end request after an upgrade as a compatibility gate. If an upstream
 regression appears, restore the configuration backup and deliberately pin the
@@ -134,22 +138,37 @@ documented `0.25.1` release and its digest instead of using `latest`.
 
 ### Validation performed on this deployment
 
-The stack has been exercised on Apple Silicon with Colima's Docker runtime. The
-following checks passed on 2026-07-20:
+On 2026-12-05, DroppedNeedle v3.4.0 backed up its database, migrated through
+schema version 202, and scanned 1,504 tracks with zero failures. LAN access,
+VPN routing, and slskd port forwarding passed.
 
-- all three containers reached healthy state;
+On 2026-12-03, DroppedNeedle v3.3.0 and Navidrome 0.65.0 migrated their
+databases and completed their library scans. DroppedNeedle scanned 1,491 tracks
+with zero failures. All five containers reported healthy, VPN routing and slskd
+port forwarding passed, and both music services responded from the Twingate
+Connector's network.
+
+DroppedNeedle v3.2.0 migrated its database on 2026-11-29 and scanned 1,482
+tracks with zero failures. LAN access, access from the Twingate Connector's
+network, VPN routing, and slskd port forwarding checks passed.
+
+The following checks passed during the v3.1.0 deployment on 2026-11-19:
+
+- all four containers reached healthy state on the pinned versions with zero
+  restarts;
 - Gluetun, slskd, and DroppedNeedle reported the same VPN public IP, different
-  from the macOS host IP;
-- stopping Gluetun blocked outbound access from both applications, with no host
-  network fallback;
-- Proton assigned a new NAT-PMP port after reconnect and slskd automatically
-  adopted the new listener;
-- slskd connected and authenticated to Soulseek;
-- a search completed with peer results;
+  from the host IP;
+- Proton assigned a NAT-PMP port and slskd adopted the same active listener;
+- slskd loaded 1,454 shared files and connected with Gluetun integration;
 - slskd was reachable through localhost only, and DroppedNeedle's configured
-  host binding returned a healthy response;
-- DroppedNeedle exposed its OpenSubsonic endpoint and correctly reported it as
-  disabled before first-run activation.
+  LAN binding returned a healthy response;
+- DroppedNeedle's v3 scan found all 1,454 tracks unchanged with zero failures;
+- Navidrome migrated its database, completed its scan, and started its library
+  watcher as the configured non-root user.
+
+The VPN kill-switch isolation test previously passed and remains available as
+`scripts/verify-isolation.sh`; it deliberately interrupts application access and
+is not run automatically during routine upgrades.
 
 Downloading, importing, browser playback, and authenticated OpenSubsonic
 streaming remain operator tests because they require the supported DroppedNeedle
@@ -158,8 +177,8 @@ first-run setup and media the operator is entitled to use.
 ## Architecture and security model
 
 ```text
-Mac browser                         Trusted LAN client
-  | 127.0.0.1:5030 and :8688          | <MAC_LAN_IP>:8688 (opt-in)
+Host browser                        Trusted LAN client
+  | 127.0.0.1:5030 and :8688          | <HOST_LAN_IP>:8688 (opt-in)
   +-------------------+----------------+
                       v
 +---------------- shared network namespace ----------------+
@@ -176,15 +195,17 @@ Mac browser                         Trusted LAN client
 - Only Gluetun has `CAP_NET_ADMIN` and `/dev/net/tun`.
 - slskd and DroppedNeedle use `network_mode: service:gluetun`, drop every
   capability, set `no-new-privileges`, use a read-only root filesystem, and run
-  as the numeric non-root macOS user/group configured in `.env`.
-- The applications have no Docker socket, host PID/IPC mode, host devices, or
-  host filesystem mounts beyond this project's data directories.
+  as the numeric non-root user/group configured in `.env`. Navidrome uses the
+  same account on its independent Docker network.
+- The applications have no Docker socket or host PID/IPC mode. Their host
+  mounts are limited to the explicit stack data, shared library, and Navidrome
+  application-data paths in `compose.yaml`.
 - Gluetun's firewall is the kill switch. If its process or tunnel is stopped,
   the shared namespace retains the firewall rules and both applications lose
   internet access. `scripts/verify-isolation.sh` proves this automatically.
 - slskd is always published on host `127.0.0.1`. DroppedNeedle uses
   `DROPPEDNEEDLE_BIND_ADDRESS`, which defaults to `127.0.0.1`; setting it to
-  `0.0.0.0` makes only DroppedNeedle available on the Mac's network interfaces.
+  `0.0.0.0` makes only DroppedNeedle available on the host's network interfaces.
   The application processes listen on wildcard addresses *inside the isolated
   namespace*, as required for Docker port forwarding. LAN publishing changes
   inbound reachability only; it does not give either application an alternate
@@ -218,33 +239,28 @@ music-stack/
     ├── downloads/
     │   ├── incomplete/
     │   └── complete/
-    ├── music/
     └── shared/
 ```
 
-All exposed macOS paths are below `./data`. `/Users`, the home directory, and
-the filesystem root are never mounted.
+The final library is mounted from `/DATA/Media/Music`. Navidrome data is mounted
+from `/DATA/AppData/navidrome/data`; other persistent paths stay below `./data`.
 
 ## Prerequisites
 
-- macOS with Colima using the Docker runtime
+- A Linux Docker host, or macOS with Colima
 - Docker Compose v2
 - A paid Proton VPN plan with port forwarding
 - A Soulseek username and password
-- `curl`, `openssl`, and standard macOS command-line tools
+- `curl`, `openssl`, and standard host command-line tools
 
-Check the host without changing Colima:
+Check the host:
 
 ```bash
-colima status
 docker version
 docker compose version
 docker info
 uname -m
 ```
-
-This project does not start, reconfigure, resize, or upgrade Colima. If Colima is
-stopped, start it according to your existing local policy before continuing.
 
 ## 1. Proton VPN WireGuard configuration
 
@@ -287,7 +303,8 @@ independently:
 openssl rand -hex 32
 ```
 
-Confirm `PUID` and `PGID` match the macOS account that owns this directory:
+Confirm `PUID` and `PGID` match the host account that owns the application data
+and can read the music library:
 
 ```bash
 id -u
@@ -303,18 +320,22 @@ For optional trusted-LAN access to DroppedNeedle, set:
 DROPPEDNEEDLE_BIND_ADDRESS=0.0.0.0
 ```
 
-Leave the default `127.0.0.1` in place for Mac-only access. LAN mode uses plain
+Leave the default `127.0.0.1` in place for localhost-only access. LAN mode uses plain
 HTTP and should only be enabled on a trusted private network. Do not port-forward
 port `8688` on the router or expose it to the internet.
 
 ## 3. Soulseek share
 
 slskd shares `/music` and `/shared` read-only. Put at least one music file you
-are permitted to share under `data/shared/` or `data/music/` before expecting
+are permitted to share under `data/shared/` or `/DATA/Media/Music` before expecting
 searches to work. Soulseek rejects leeching accounts that share no files.
 
 Use only content you have the legal right to download and share. The operator is
 responsible for complying with applicable law and Soulseek's rules.
+
+The deployed slskd configuration limits the distributed network to one child
+connection, sets two upload slots and three download slots, and polls
+Gluetun every 30 seconds. The .NET GC heap limit is 500 MiB.
 
 ## 4. Start
 
@@ -324,18 +345,37 @@ cd ~/dev/homelab/music-stack
 ```
 
 `start.sh` validates placeholders and Compose, pulls the immutable images,
-starts the services in health order, waits for health, verifies all three public
-IPs, verifies the configured host bindings, and checks Proton/slskd port forwarding.
-When LAN mode is enabled, it also verifies DroppedNeedle through the Mac's active
+starts the services in health order, waits for their health checks, verifies
+the three VPN-routed public IPs, verifies the configured host bindings, and
+checks Proton/slskd port forwarding. When LAN mode is enabled, it also verifies
+DroppedNeedle through the host's active
 LAN address.
 
 Open:
 
 - DroppedNeedle: <http://127.0.0.1:8688>
-- DroppedNeedle from LAN: `http://<MAC_LAN_IP>:8688`
+- DroppedNeedle from LAN: `http://<HOST_LAN_IP>:8688`
 - slskd: <http://127.0.0.1:5030>
+- Navidrome from LAN: `http://<HOST_LAN_IP>:4533`
 
 The slskd web username and password are in `.env`.
+
+### Twingate connector
+
+Twingate runs as `music-stack-twingate` when the `twingate` Compose profile is
+enabled. Set `COMPOSE_PROFILES=twingate`, `TWINGATE_NETWORK` (the tenant name),
+`TWINGATE_ACCESS_TOKEN`, and `TWINGATE_REFRESH_TOKEN` in the private `.env`.
+The connector uses its own bridge and the host's normal internet route.
+
+This host's original connector was migrated from CasaOS using the same tenant
+and tokens. The old CasaOS app has been uninstalled. For another migration,
+stop the old container before starting the Compose service with the same
+credentials. Confirm the connector is online in the Twingate Admin Console
+and open an existing Resource from a Twingate client. Docker health covers
+the local connector process.
+
+[Twingate Docker Compose guide](https://www.twingate.com/docs/deploy-connector-with-docker-compose) ·
+[Connector health checks](https://www.twingate.com/docs/connector-health-checks)
 
 ## 5. DroppedNeedle first-run setup
 
@@ -359,22 +399,22 @@ Use these supported UI steps:
 5. Settings -> Local Files: configure `/music` for browser playback.
 6. Settings -> Connect Apps: enable OpenSubsonic and create a separate,
    revocable app-password for each client. Use the server URL
-   `http://127.0.0.1:8688/subsonic` on the Mac or
-   `http://<MAC_LAN_IP>:8688/subsonic` on a trusted LAN client.
+   `http://127.0.0.1:8688/subsonic` on the host or
+   `http://<HOST_LAN_IP>:8688/subsonic` on a trusted LAN client.
 7. Settings -> Library: run the initial scan.
 
 slskd writes completed downloads to `/downloads`, which is the same host
 directory DroppedNeedle sees as `/slskd-downloads`. DroppedNeedle observes the
 task, verifies/tags it, moves it to `/music`, and adds it to its library. No
-manual import or external media server is required. The incomplete and complete
-directories, and the final library, all live below the same `./data` filesystem.
+manual import is required. Navidrome reads the same final library through its
+own read-only `/music` mount.
 
 Official references:
 
 - <https://droppedneedle.com/docs/getting-started>
 - <https://droppedneedle.com/docs/slskd-setup>
 - <https://droppedneedle.com/docs/configuration>
-- <https://github.com/slskd/slskd/blob/0.26.0/docs/config.md>
+- <https://github.com/slskd/slskd/blob/0.26.2/docs/config.md>
 
 ## Verification
 
@@ -390,13 +430,13 @@ Run the infrastructure checks after first start and after upgrades:
 
 `verify-vpn.sh` executes an IP lookup separately from Gluetun, slskd, and
 DroppedNeedle, requires all three VPN IPs to match, requires the VPN IP to differ
-from the macOS host IP, reports health, country/geolocation, recent server log,
+from the host IP, reports health, country/geolocation, recent server log,
 and forwarded port. It requires slskd to remain on `127.0.0.1` and checks that
 DroppedNeedle exactly matches `DROPPEDNEEDLE_BIND_ADDRESS`.
 
-`verify-lan.sh` resolves the Mac's active LAN IPv4 address, requires DroppedNeedle
+`verify-lan.sh` resolves the host's active LAN IPv4 address, requires DroppedNeedle
 to be published for LAN access, calls its health endpoint through that address,
-and independently confirms that slskd is still localhost-only. The Mac-side test
+and independently confirms that slskd is still localhost-only. The host-side test
 cannot detect Wi-Fi access-point client isolation, so complete the last check from
 the phone itself.
 
@@ -425,14 +465,14 @@ setup, validate the application layer with content you are entitled to use:
 3. Request one release and observe `searching -> downloading -> processing ->
    completed`.
 4. Confirm the completed source leaves `data/downloads/complete/` and appears
-   under `data/music/`.
+   under `/DATA/Media/Music`.
 5. Confirm the album and artist appear in DroppedNeedle and play a track in the
    browser.
 6. Connect an OpenSubsonic client using its app-password, browse the library,
    call the client's connection test/ping, and stream the same track.
 7. Restart the containers with `docker compose restart`; confirm users, library,
    task history, slskd state, and music remain.
-8. Run all three verification scripts again and inspect logs for errors.
+8. Run all verification scripts again and inspect logs for errors.
 
 This separates deterministic infrastructure tests from user-specific P2P and
 media tests and avoids downloading arbitrary copyrighted material.
@@ -446,7 +486,7 @@ media tests and avoids downloading arbitrary copyrighted material.
 ```
 
 `stop.sh` stops containers without deleting them. Bind-mounted configuration,
-databases, downloads, and music survive container replacement and Colima
+databases, downloads, and music survive container replacement and Docker daemon
 restarts.
 
 ## Logs
@@ -455,7 +495,7 @@ All services use Docker's `local` logging driver with rotation (10 MiB x 5 files
 by default). slskd also writes persistent application logs below
 `data/slskd/logs/`, with its own retention policy. DroppedNeedle and Gluetun log
 to stdout/stderr by upstream design; their rotated Docker logs persist across
-container restarts but are managed inside the Colima VM rather than included in
+container restarts but are managed by Docker rather than included in
 configuration backups.
 
 ```bash
@@ -485,7 +525,9 @@ A full backup additionally includes `data/music` and `data/shared`:
 
 Transient incomplete/completed downloads are excluded. DroppedNeedle's cache
 directory is included because it contains the live library database and upgrade
-backups. Archives are mode `0600` under `backups/` and contain `.env`; they
+backups. Navidrome stores its database outside this project at
+`/DATA/AppData/navidrome/data`, so back it up separately while Navidrome is
+stopped. Archives are mode `0600` under `backups/` and contain `.env`; they
 must be encrypted before off-host storage.
 
 Restore overlays a validated archive after explicit confirmation:
@@ -525,14 +567,18 @@ Do not switch these pins to `latest`; DroppedNeedle and slskd can introduce
 database or configuration changes, and the digest is what makes a rollback
 reproducible.
 
+DroppedNeedle v2 to v3 is a special two-stage migration. Upgrade v2 to its
+final `v2.15.0` release and boot it once, stop it, then follow the upstream v3
+preflight and migration procedure. A normal `update.sh` run is not a substitute
+for that major-version migration.
+
 ## Troubleshooting
 
-### Colima or Docker is unreachable
+### Docker is unreachable
 
-Run `colima status` and `docker context show`. This stack expects the existing
-Colima Docker context and does not repair Colima. The coding-agent sandbox may
-be unable to open `~/.colima/default/docker.sock` even when your host shell can;
-trust the result from your host terminal.
+Run `docker context show`, `docker version`, and `docker info`. On macOS, also
+run `colima status`. This stack expects an existing Docker daemon and does not
+start or reconfigure it.
 
 ### Gluetun is unhealthy
 
@@ -563,21 +609,21 @@ paths. On macOS, keep the whole project in a location Colima already mounts.
 ### Permission denied
 
 Confirm `PUID`/`PGID` equal `id -u`/`id -g`, stop the stack, and restore ownership
-of this project's `data` directories to that macOS user. Do not solve permission
-errors by running the applications as root or using mode `0777`.
+of writable application-data paths to that host user. Confirm the same user can
+read `/DATA/Media/Music`. Do not solve permission errors by running the
+applications as root or opening the media library to everyone.
 
 ### DroppedNeedle does not open from another LAN device
 
-Run `scripts/verify-lan.sh`. If the Mac-side LAN health check passes but the phone
+Run `scripts/verify-lan.sh`. If the host-side LAN health check passes but the phone
 still cannot connect, confirm both devices are on the same non-guest Wi-Fi, turn
-off client/AP isolation, and allow incoming connections for Colima in the macOS
-Firewall. Confirm the phone URL uses the Mac's current LAN IP and port `8688`.
+off client/AP isolation, and allow the port through the host firewall. Confirm
+the phone URL uses the host's current LAN IP and port `8688`.
 Never expose slskd port `5030` or forward either port on the internet router.
 
 ## Optional MusicBrainz Picard
 
-Picard is intentionally not included: the core project must contain exactly the
-three requested services, and DroppedNeedle already performs fingerprinting,
+Picard is intentionally not included: DroppedNeedle already performs fingerprinting,
 tagging, and organization. If Picard is evaluated later, add it in a separate
 optional Compose override, keep it off the internet unless required, mount only
 an explicit staging/library path, and do not place it in the critical import

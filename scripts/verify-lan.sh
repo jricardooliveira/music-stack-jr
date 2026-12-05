@@ -5,13 +5,11 @@ set -eu
 
 require_command curl
 require_command docker
-require_command ipconfig
-require_command route
 
 bind_address=$(env_value DROPPEDNEEDLE_BIND_ADDRESS)
 [ -n "$bind_address" ] || bind_address=127.0.0.1
 [ "$bind_address" != 127.0.0.1 ] || {
-  die "DroppedNeedle is configured for Mac-only access; set DROPPEDNEEDLE_BIND_ADDRESS=0.0.0.0 to enable LAN access"
+  die "DroppedNeedle is configured for localhost-only access; set DROPPEDNEEDLE_BIND_ADDRESS=0.0.0.0 to enable LAN access"
 }
 
 host_port=$(env_value DROPPEDNEEDLE_WEB_PORT)
@@ -29,9 +27,17 @@ droppedneedle_binding=$(compose port gluetun 8688 2>/dev/null || true)
   die "DroppedNeedle is not published on $bind_address:$host_port (got: $droppedneedle_binding)"
 }
 
-active_interface=$(route -n get default 2>/dev/null | awk '/interface:/{print $2; exit}')
-[ -n "$active_interface" ] || die "Could not determine the active macOS network interface"
-lan_ip=$(ipconfig getifaddr "$active_interface" 2>/dev/null || true)
+if command -v ipconfig >/dev/null 2>&1 && command -v route >/dev/null 2>&1; then
+  active_interface=$(route -n get default 2>/dev/null | awk '/interface:/{print $2; exit}')
+  [ -n "$active_interface" ] || die "Could not determine the active network interface"
+  lan_ip=$(ipconfig getifaddr "$active_interface" 2>/dev/null || true)
+elif command -v ip >/dev/null 2>&1; then
+  active_interface=$(ip -4 route show default 2>/dev/null | awk 'NR == 1 {for (i = 1; i <= NF; i++) if ($i == "dev") {print $(i + 1); exit}}')
+  [ -n "$active_interface" ] || die "Could not determine the active network interface"
+  lan_ip=$(ip -4 -o addr show dev "$active_interface" scope global 2>/dev/null | awk 'NR == 1 {split($4, address, "/"); print address[1]}')
+else
+  die "Could not determine the LAN address: neither ip nor macOS ipconfig is installed"
+fi
 [ -n "$lan_ip" ] || die "Could not determine the IPv4 address for $active_interface"
 [ "$lan_ip" != 127.0.0.1 ] || die "Active interface resolved to loopback"
 
@@ -45,4 +51,4 @@ note "LAN verification passed"
 note "DroppedNeedle:  http://$lan_ip:$host_port"
 note "OpenSubsonic:   http://$lan_ip:$host_port/subsonic"
 note "slskd remains:  $slskd_binding"
-note "A phone can still be blocked by macOS Firewall or Wi-Fi client isolation; confirm from the phone itself."
+note "A phone can still be blocked by the host firewall or Wi-Fi client isolation; confirm from the phone itself."

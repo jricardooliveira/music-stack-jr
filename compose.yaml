@@ -86,15 +86,20 @@ services:
       SLSKD_SHARE_CACHE_RETENTION: "${SLSKD_SHARE_SCAN_MINUTES:-1440}"
       SLSKD_VPN: "true"
       SLSKD_VPN_PORT_FORWARDING: "true"
-      SLSKD_VPN_POLLING_INTERVAL: "2500"
+      SLSKD_VPN_POLLING_INTERVAL: "30000"
       SLSKD_VPN_GLUETUN_URL: http://127.0.0.1:8000
       SLSKD_VPN_GLUETUN_TIMEOUT: "2000"
       TZ: "${TZ:-Europe/Lisbon}"
+      SLSKD_SLSK_DNET_CHILDREN: "1"
+      SLSKD_GLOBAL_UPLOAD_SLOTS: "2"
+      SLSKD_GLOBAL_DOWNLOAD_SLOTS: "3"
+      SLSKD_LOGGER_NO_DISK: "true"
+      COMPlus_GCHeapHardLimit: "1F400000"
     volumes:
       - ./data/slskd:/app
       - ./data/downloads/complete:/downloads
       - ./data/downloads/incomplete:/incomplete
-      - ./data/music:/music:ro
+      - /DATA/Media/Music:/music:ro
       - ./data/shared:/shared:ro
     tmpfs:
       - /tmp:size=128m,mode=1777
@@ -138,7 +143,7 @@ services:
       - ./data/droppedneedle/plugins:/app/plugins
       - ./data/droppedneedle/imports:/app/imports
       - ./data/downloads/complete:/slskd-downloads
-      - ./data/music:/music
+      - /DATA/Media/Music:/music
     tmpfs:
       - /tmp:size=1g,mode=1777
     healthcheck:
@@ -152,3 +157,50 @@ services:
     mem_limit: "${DROPPEDNEEDLE_MEMORY:-2g}"
     cpus: "${DROPPEDNEEDLE_CPUS:-2.0}"
     pids_limit: 512
+
+  navidrome:
+    image: "${NAVIDROME_IMAGE:-navidrome/navidrome:0.65.0@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4}"
+    container_name: music-stack-navidrome
+    restart: unless-stopped
+    user: "${PUID:-1000}:${PGID:-1000}"
+    <<: *app-security
+    ports:
+      - "${NAVIDROME_BIND_ADDRESS:-0.0.0.0}:${NAVIDROME_WEB_PORT:-4533}:4533/tcp"
+    environment:
+      TZ: "${TZ:-Europe/Lisbon}"
+    volumes:
+      - /DATA/AppData/navidrome/data:/data
+      - /DATA/Media/Music:/music:ro
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "-", "http://127.0.0.1:4533/ping"]
+      interval: 30s
+      timeout: 5s
+      start_period: 2m
+      retries: 5
+    logging: *default-logging
+    mem_limit: "${NAVIDROME_MEMORY:-1g}"
+    cpus: "${NAVIDROME_CPUS:-1.0}"
+    pids_limit: 256
+
+  twingate:
+    profiles: [twingate]
+    image: "${TWINGATE_IMAGE:-twingate/connector:1.97.0@sha256:d933874c28b0c164a28fb4a3d036920ee11851fa6b876575f27e9da3e173e358}"
+    container_name: music-stack-twingate
+    hostname: twingate-connector
+    restart: unless-stopped
+    networks:
+      - twingate
+    environment:
+      TWINGATE_NETWORK: "${TWINGATE_NETWORK:-}"
+      TWINGATE_ACCESS_TOKEN: "${TWINGATE_ACCESS_TOKEN:-}"
+      TWINGATE_REFRESH_TOKEN: "${TWINGATE_REFRESH_TOKEN:-}"
+      TWINGATE_LABEL_HOSTNAME: "${TWINGATE_LABEL_HOSTNAME:-twingate-connector}"
+    sysctls:
+      net.ipv4.ping_group_range: "0 2147483647"
+    logging: *default-logging
+
+networks:
+  twingate:
+    driver: bridge

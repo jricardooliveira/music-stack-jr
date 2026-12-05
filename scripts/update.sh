@@ -15,7 +15,11 @@ compose pull
 compose up -d --remove-orphans
 wait_for_healthy gluetun 180
 wait_for_healthy slskd 240
-wait_for_healthy droppedneedle 300
+wait_for_healthy droppedneedle 600
+wait_for_healthy navidrome 300
+if compose config --services | grep -qx twingate; then
+  wait_for_healthy twingate 120
+fi
 "$STACK_DIR/scripts/verify-vpn.sh"
 "$STACK_DIR/scripts/check-port-forwarding.sh"
 

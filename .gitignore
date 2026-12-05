@@ -6,4 +6,5 @@ backups/
 data/**
 !data/**/
 !data/**/.gitkeep
+data/droppedneedle/*/v2-backup/.gitkeep
 !data/gluetun/auth/config.toml
